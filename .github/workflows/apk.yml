@@ -1,0 +1,118 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Crear proyecto
+        run: |
+          mkdir -p app/src/main/java/com/mandops3
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'MandoPS3'
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.mandops3'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.mandops3'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+              <uses-feature android:name="android.software.leanback" android:required="false"/>
+              <application android:label="Mando PS3" android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                          <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/mandops3/MainActivity.java <<'EOF'
+          package com.mandops3;
+          import android.app.Activity;
+          import android.bluetooth.BluetoothAdapter;
+          import android.bluetooth.BluetoothDevice;
+          import android.os.Bundle;
+          import android.view.KeyEvent;
+          import android.view.MotionEvent;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import java.util.Set;
+          public class MainActivity extends Activity {
+              TextView texto;
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  if (android.os.Build.VERSION.SDK_INT >= 31) {
+                      requestPermissions(new String[]{"android.permission.BLUETOOTH_CONNECT","android.permission.BLUETOOTH_SCAN"}, 1);
+                  }
+                  texto = new TextView(this);
+                  texto.setTextSize(22);
+                  texto.setPadding(40,40,40,40);
+                  ScrollView s = new ScrollView(this);
+                  s.addView(texto);
+                  setContentView(s);
+                  mostrar();
+              }
+              void mostrar() {
+                  StringBuilder sb = new StringBuilder();
+                  sb.append("MANDO PS3\n\n");
+                  sb.append("1. Conecta el mando por cable USB a la TV\n");
+                  sb.append("2. Apreta el boton PS\n");
+                  sb.append("3. Desconecta el cable y apreta PS de nuevo\n\n");
+                  sb.append("Dispositivos Bluetooth emparejados:\n");
+                  try {
+                      BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+                      if (a == null) sb.append("Esta TV no tiene Bluetooth\n");
+                      else {
+                          Set<BluetoothDevice> d = a.getBondedDevices();
+                          if (d.isEmpty()) sb.append("Ninguno todavia\n");
+                          for (BluetoothDevice x : d) sb.append("- ").append(x.getName()).append(" ").append(x.getAddress()).append("\n");
+                      }
+                  } catch (Exception e) { sb.append("Falta permiso Bluetooth\n"); }
+                  sb.append("\nApreta botones del mando y aca vas a ver si la TV los reconoce.\n");
+                  texto.setText(sb.toString());
+              }
+              public boolean onKeyDown(int c, KeyEvent e) {
+                  texto.setText("Boton apretado: " + KeyEvent.keyCodeToString(c) + "\n\n" + texto.getText());
+                  return true;
+              }
+              public boolean onGenericMotionEvent(MotionEvent e) {
+                  texto.setText("Movimiento del mando detectado\n\n" + texto.getText());
+                  return true;
+              }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MandoPS3-apk
+          path: app/build/outputs/apk/debug/*.apk
